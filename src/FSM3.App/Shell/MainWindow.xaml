@@ -1,0 +1,169 @@
+<Window x:Class="FSM3.MainWindow" x:Name="ZWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="FSM3.10" Icon="/FSM3.10;component/Assets/FSM3.ico" Width="1020" Height="632" MinWidth="794" MinHeight="474"
+    Background="{DynamicResource Shell}" Foreground="{DynamicResource Text}" FontFamily="{StaticResource UI}"
+    FontSize="13" UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale"
+    WindowStyle="None" WindowStartupLocation="CenterScreen" SnapsToDevicePixels="True"
+    Closing="OnClosing" StateChanged="WindowStateChanged" PreviewKeyDown="KeyDownWindow">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="5" GlassFrameThickness="0" CornerRadius="10"/>
+    </WindowChrome.WindowChrome>
+    <Window.Resources>
+        <Style x:Key="Nav" TargetType="Button" BasedOn="{StaticResource Quiet}">
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Margin" Value="7,3"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="310"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome" CornerRadius="9" Background="{TemplateBinding Background}">
+                            <Grid ClipToBounds="True">
+                                <Border x:Name="Tint" CornerRadius="9" Background="{DynamicResource AccentSoft}" Opacity="0"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Path Style="{StaticResource Outline}" Data="{TemplateBinding Content}"/>
+                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="14" Margin="12,0,0,0"
+                                        Text="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=ToolTip}"/>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Chrome" Property="BorderThickness" Value="1"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Traffic" TargetType="Button">
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Width" Value="27"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Ellipse Height="16" Width="16" Fill="{TemplateBinding Background}" Stroke="#0C000000"/>
+                            <TextBlock x:Name="Hint" Text="{TemplateBinding Content}" Style="{StaticResource Glyph}" Foreground="#94000000" FontSize="10" Opacity="0"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hint" Property="Opacity" Value="1"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Hint" Property="Opacity" Value="1"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value="0.68"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="Surface">
+        <Grid.RowDefinitions><RowDefinition Height="51"/><RowDefinition/></Grid.RowDefinitions>
+        <Grid Background="Transparent" MouseLeftButtonDown="DragWindow" Margin="0,3,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Margin="13,0,0,0">
+                <Image x:Name="ZLogo" Source="/FSM3.10;component/Assets/FSMLogo.png" Width="33" Height="31" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <TextBlock x:Name="ZBT" Text="FSM3.10" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="17"
+                    FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,1"/>
+                <Border CornerRadius="6" Background="{DynamicResource Soft}" VerticalAlignment="Center" Padding="7,2" Margin="10,1,0,0">
+                    <TextBlock x:Name="Revision" Foreground="{DynamicResource Muted}" FontSize="11"/>
+                </Border>
+            </StackPanel>
+            <Grid Grid.Column="1" Margin="22,0,18,0" Visibility="Collapsed" x:Name="JobStrip">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="JobName" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="12"/>
+                        <TextBlock x:Name="JobPercent" Grid.Column="1" Margin="8,0,0,0" FontSize="12" Foreground="{DynamicResource Muted}"/>
+                    </Grid>
+                    <ProgressBar x:Name="JobBar" Margin="0,4,0,2" Height="4" Foreground="{DynamicResource Accent}"/>
+                </StackPanel>
+                <Button Style="{StaticResource IconButton}" Content="&#xE711;" Grid.Column="1" Margin="6,0,0,0"
+                    Click="StopWork" ToolTip="取消当前任务" AutomationProperties.Name="取消当前任务"/>
+            </Grid>
+            <Grid Grid.Column="1" Margin="12,0">
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Visibility, ElementName=JobStrip}" Value="Visible">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
+                <Border x:Name="Toast" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="{DynamicResource Soft}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
+                        CornerRadius="12" Padding="12,5" Visibility="Collapsed" IsHitTestVisible="False">
+                    <TextBlock x:Name="ToastText" MaxWidth="595" Foreground="{DynamicResource Text}" TextWrapping="Wrap"
+                               MaxHeight="32" LineHeight="16" TextTrimming="CharacterEllipsis" FontSize="12.5"
+                               AutomationProperties.LiveSetting="Polite"/>
+                </Border>
+                <Button x:Name="Warning" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed"
+                        HorizontalContentAlignment="Stretch" MinHeight="31" Padding="10,4" Click="OpenLogs"
+                        Background="{DynamicResource Soft}" BorderBrush="{DynamicResource Edge}"
+                        ToolTip="打开任务与日志" AutomationProperties.LiveSetting="Polite">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="&#xE946;" Style="{StaticResource Glyph}" Foreground="{DynamicResource Danger}" FontSize="15"/>
+                        <TextBlock x:Name="WarningText" Grid.Column="1" FontSize="12.5" TextTrimming="CharacterEllipsis"
+                                   Margin="8,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource Text}"/>
+                        <TextBlock Grid.Column="2" Text="查看日志" Foreground="{DynamicResource AccentInk}" FontWeight="SemiBold"
+                                   FontSize="12" VerticalAlignment="Center"/>
+                    </Grid>
+                </Button>
+            </Grid>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                <Button x:Name="LogLink" Content="{StaticResource LogSymbol}" Style="{StaticResource SymbolButton}"
+                    ToolTip="任务与日志" AutomationProperties.Name="任务与日志" Click="OpenLogs"/>
+                <Button x:Name="ThemeLink" Content="{StaticResource MoonSymbol}" Style="{StaticResource SymbolButton}"
+                    ToolTip="切换浅色与深色" AutomationProperties.Name="切换配色" Click="ToggleTheme" Margin="1,0,12,0"/>
+                <Border CornerRadius="15" Height="30" BorderBrush="{DynamicResource Divider}" BorderThickness="1"
+                    Background="{DynamicResource Card}" Padding="3,0">
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="MinimizeButton" Background="#FFBD2E" Style="{StaticResource Traffic}" Content="&#xE921;" Click="MinimizeWindow"
+                            ToolTip="最小化" AutomationProperties.Name="最小化"/>
+                        <Button x:Name="MaximizeButton" Background="#2CC85A" Style="{StaticResource Traffic}" Content="&#xE922;" Click="MaximizeWindow"
+                            ToolTip="最大化" AutomationProperties.Name="最大化"/>
+                        <Button x:Name="CloseButton" Background="#FF605C" Style="{StaticResource Traffic}" Content="&#xE8BB;" Click="CloseWindow"
+                            ToolTip="关闭" AutomationProperties.Name="关闭"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <Border CornerRadius="18,0,0,0" Background="{DynamicResource Page}" BorderBrush="{DynamicResource Edge}"
+                BorderThickness="1,1,0,0" Margin="60,0,0,0" Padding="0">
+                <Grid x:Name="PageStack" ClipToBounds="True"/>
+            </Border>
+            <Grid Background="#420C1626" Opacity="0" x:Name="Shield" Visibility="Collapsed" MouseDown="CloseMenu"/>
+            <Border x:Name="nvSample" Background="{DynamicResource Shell}" Width="60" HorizontalAlignment="Left" ClipToBounds="True">
+                <Grid Width="185" HorizontalAlignment="Left">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Border x:Name="NavMarker" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource AccentSoft}"
+                        Width="46" CornerRadius="11" Height="44" IsHitTestVisible="False" Grid.RowSpan="3" Margin="7,0,0,0">
+                        <Border.RenderTransform><TranslateTransform x:Name="MarkerShift" Y="58"/></Border.RenderTransform>
+                        <Border HorizontalAlignment="Left" VerticalAlignment="Center" Width="3" Height="18" CornerRadius="2" Background="{DynamicResource Accent}"/>
+                    </Border>
+                    <Button Content="{StaticResource MenuSymbol}" Style="{StaticResource Nav}" ToolTip="展开菜单" x:Name="MenuToggle" Click="MenuClick" AutomationProperties.Name="导航菜单"/>
+                    <StackPanel x:Name="NavItems" Grid.Row="1" Margin="0,5,0,0">
+                        <Button x:Name="NavGame" Style="{StaticResource Nav}" Content="{StaticResource PlaySymbol}" Tag="Game" Click="Item" ToolTip="游戏" AutomationProperties.Name="游戏"/>
+                        <Button x:Name="NavDownload" Style="{StaticResource Nav}" Content="{StaticResource DownloadSymbol}" Tag="Download" Click="Item" ToolTip="下载" AutomationProperties.Name="下载"/>
+                        <Button x:Name="NavVersions" Style="{StaticResource Nav}" Content="{StaticResource VersionsSymbol}" Tag="Versions" Click="Item" ToolTip="版本管理" AutomationProperties.Name="版本管理"/>
+                        <Button x:Name="NavMore" Style="{StaticResource Nav}" Content="{StaticResource MoreSymbol}" Tag="More" Click="Item" ToolTip="更多" AutomationProperties.Name="更多"/>
+                    </StackPanel>
+                    <Button x:Name="NavSettings" Grid.Row="2" Style="{StaticResource Nav}" Content="{StaticResource SettingsSymbol}" Tag="Settings"
+                        Click="Item" ToolTip="设置" AutomationProperties.Name="设置" Margin="7,4,7,12"/>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

@@ -1,0 +1,159 @@
+<UserControl x:Class="FSM3.Pages.InstancePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="22,15,22,18">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="12"/><RowDefinition/></Grid.RowDefinitions>
+        <DockPanel>
+            <Button Style="{StaticResource IconButton}" Content="&#xE72B;" ToolTip="返回游戏" Click="Back" Margin="-6,0,6,0"/>
+            <Button DockPanel.Dock="Right" Content="打开版本文件夹" Click="OpenVersion" Margin="8,0,0,0"/>
+            <Button DockPanel.Dock="Right" Content="校验修复" Click="Repair" Style="{StaticResource AccentButtonStyle}"/>
+            <Image x:Name="VersionIcon" Width="34" Height="34" Margin="0,0,11,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <StackPanel Margin="0,0,15,0">
+                <TextBlock x:Name="VersionName" Style="{StaticResource SectionTitle}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="VersionInfoText" Style="{StaticResource Caption}"/>
+            </StackPanel>
+        </DockPanel>
+        <TabControl x:Name="Tabs" Grid.Row="2" Padding="0,10,0,0" SelectionChanged="ChangedTab">
+            <TabItem Header="通用">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,6,0">
+                        <Border Style="{StaticResource Panel}">
+                            <StackPanel>
+                                <TextBlock Text="个性化" Style="{StaticResource SubTitle}" Margin="0,0,0,12"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="165"/><ColumnDefinition Width="13"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="图标" Style="{StaticResource SmallField}"/>
+                                        <ComboBox x:Name="Icons" SelectionChanged="IconChanged" AutomationProperties.Name="版本图标">
+                                            <ComboBoxItem Content="自动"/><ComboBoxItem Content="草方块"/>
+                                            <ComboBoxItem Content="玻璃"/><ComboBoxItem Content="Forge"/>
+                                            <ComboBoxItem Content="Fabric"/><ComboBoxItem Content="原石"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="版本描述" Style="{StaticResource SmallField}"/>
+                                        <TextBox x:Name="Description" MaxLength="128" AutomationProperties.Name="版本描述"/>
+                                    </StackPanel>
+                                </Grid>
+                                <CheckBox x:Name="Isolate" Content="隔离此版本的模组、存档与资源包" Margin="0,10,0,0" Click="IsolationChanged"/>
+                                <TextBlock x:Name="GamePath" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Panel}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="独立启动设置" Style="{StaticResource SubTitle}"/>
+                                <TextBlock Text="留空沿用通用设置，附加参数会追加到全局参数之后。" Style="{StaticResource Caption}" Margin="0,4,0,10"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="165"/><ColumnDefinition Width="13"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="内存（MB）" Style="{StaticResource SmallField}"/>
+                                        <TextBox x:Name="Ram" AutomationProperties.Name="实例内存"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="启动时连接的服务器" Style="{StaticResource SmallField}"/>
+                                        <TextBox x:Name="Server" AutomationProperties.Name="自动连接服务器"/>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="Java 路径" Style="{StaticResource SmallField}" Margin="0,10,0,5"/>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="浏览" Margin="8,0,0,0" Click="BrowseJava"/>
+                                    <TextBox x:Name="JavaPath" AutomationProperties.Name="实例 Java 路径"/>
+                                </DockPanel>
+                                <TextBlock Text="额外 JVM 参数" Style="{StaticResource SmallField}" Margin="0,10,0,5"/>
+                                <TextBox x:Name="JvmArgs" AutomationProperties.Name="实例 JVM 参数"/>
+                                <TextBlock Text="额外游戏参数" Style="{StaticResource SmallField}" Margin="0,10,0,5"/>
+                                <TextBox x:Name="GameArgs" AutomationProperties.Name="实例游戏参数"/>
+                            </StackPanel>
+                        </Border>
+                        <DockPanel Margin="0,12,0,3">
+                            <Button DockPanel.Dock="Right" Content="保存设置" Style="{StaticResource AccentButtonStyle}" Click="SaveClick"/>
+                            <Button HorizontalAlignment="Left" Foreground="{DynamicResource Danger}" Content="移走此版本" Click="Archive"/>
+                        </DockPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="模组与资源">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <DockPanel>
+                        <ComboBox x:Name="ContentType" MinWidth="116" SelectedIndex="0" SelectionChanged="ContentTypeChanged" AutomationProperties.Name="资源类型">
+                            <ComboBoxItem Content="模组"/><ComboBoxItem Content="资源包"/><ComboBoxItem Content="光影"/>
+                        </ComboBox>
+                        <Button DockPanel.Dock="Right" Content="在线下载" Click="Fetch" Style="{StaticResource AccentButtonStyle}"/>
+                        <Button DockPanel.Dock="Right" Content="导入文件" Click="Import" Margin="0,0,8,0"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE72C;" Click="RefreshContent" ToolTip="刷新" Margin="0,0,5,0"/>
+                        <Grid Margin="8,0">
+                            <TextBox x:Name="Search" TextChanged="SearchChanged" ToolTip="筛选本地文件" AutomationProperties.Name="筛选本地文件"/>
+                            <TextBlock Style="{StaticResource Hint}" DataContext="{Binding ElementName=Search}" Text="筛选本地文件"/>
+                        </Grid>
+                    </DockPanel>
+                    <Border Grid.Row="1" Style="{StaticResource Panel}" Padding="9" Margin="0,11">
+                        <Grid>
+                            <ListBox x:Name="Mods" SelectionMode="Extended" MouseDoubleClick="ToggleDouble" SelectionChanged="SelectedMod"
+                                     AutomationProperties.Name="本地模组与资源" AutomationProperties.HelpText="按住 Ctrl 或 Shift 多选，双击切换单个文件的启用状态">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Text="&#xE74C;" Style="{StaticResource Glyph}" Foreground="{DynamicResource AccentInk}" FontSize="22" HorizontalAlignment="Left"/>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                                                <TextBlock Text="{Binding Info}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}" Margin="0,3,0,0"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2" Text="{Binding Version}" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="12,0,0,0" MaxWidth="164"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock x:Name="EmptyContent" Style="{StaticResource Caption}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                    <DockPanel Grid.Row="2">
+                        <Button Content="打开文件夹" DockPanel.Dock="Right" Click="OpenContent" Margin="8,0,0,0"/>
+                        <Button x:Name="Toggle" Content="禁用" DockPanel.Dock="Right" Click="ToggleContent" MinWidth="74" IsEnabled="False"/>
+                        <Button x:Name="EnableSelected" Content="启用" DockPanel.Dock="Right" Click="ToggleContent" MinWidth="74" Margin="8,0,8,0" Visibility="Collapsed"/>
+                        <Button x:Name="ChangeFile" Content="切换版本" DockPanel.Dock="Right" Click="ChangeFileClick" Margin="8,0" IsEnabled="False" ToolTip="使用 Modrinth 匹配所选文件，更新或回退版本"/>
+                        <TextBlock x:Name="ContentCount" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="2,0,10,0" ToolTip="按住 Ctrl 或 Shift 多选，按 Ctrl + A 全选。双击可切换单个文件的启用状态。"/>
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="存档">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <TextBlock Text="备份会保存至当前游戏目录的 backups 文件夹。恢复时会创建新世界，保留原来的存档。" Style="{StaticResource Caption}"/>
+                    <Border Style="{StaticResource Panel}" Padding="9" Grid.Row="1" Margin="0,10">
+                        <Grid>
+                            <ListBox x:Name="Worlds" AutomationProperties.Name="本地存档"/>
+                            <TextBlock x:Name="EmptyWorlds" Text="这个版本还没有存档" Style="{StaticResource Caption}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                    <DockPanel Grid.Row="2">
+                        <Button Content="备份所选存档" DockPanel.Dock="Right" Click="Backup" Style="{StaticResource AccentButtonStyle}"/>
+                        <Button Content="从 ZIP 恢复" DockPanel.Dock="Right" Click="Restore" Margin="8,0"/>
+                        <Button Content="下载数据包" DockPanel.Dock="Right" Click="DataPacks"/>
+                        <Button Content="打开备份目录" HorizontalAlignment="Left" Click="OpenBackups"/>
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+            <TabItem Header="导出整合包">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <Border Style="{StaticResource Panel}" Padding="18" Margin="0,0,5,0">
+                        <StackPanel>
+                            <TextBlock Text="导出为 Modrinth 整合包" Style="{StaticResource SubTitle}"/>
+                            <TextBlock Text="包含游戏与加载器版本信息，导入时会重新下载游戏本体。只打包勾选的本地文件，禁用的项目、账号、存档、截图和日志不会打包。" Style="{StaticResource Caption}" Margin="0,6,0,12"/>
+                            <TextBlock x:Name="ExportRoot" TextTrimming="CharacterEllipsis" Margin="0,0,0,8"/>
+                            <WrapPanel>
+                                <CheckBox x:Name="PackMods" Content="模组" IsChecked="True" Margin="0,0,20,0"/>
+                                <CheckBox x:Name="PackResources" Content="资源包" IsChecked="True" Margin="0,0,20,0"/>
+                                <CheckBox x:Name="PackShaders" Content="光影" IsChecked="True" Margin="0,0,20,0"/>
+                                <CheckBox x:Name="PackConfig" Content="模组配置（可能含隐私信息）"/>
+                            </WrapPanel>
+                            <TextBlock Text="用于个人备份或迁移。分享前请检查配置内容及每个文件的分发许可。未开启版本隔离时，资源来自共享游戏目录。" Style="{StaticResource Caption}" Margin="0,12,0,14"/>
+                            <Button Content="导出 .mrpack" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Left" Click="ExportPack"/>
+                        </StackPanel>
+                    </Border>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</UserControl>
