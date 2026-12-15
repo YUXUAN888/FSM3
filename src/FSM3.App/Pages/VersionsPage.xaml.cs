@@ -169,7 +169,7 @@ public partial class VersionsPage : UserControl
     private void Restore(object sender, RoutedEventArgs e)
     {
         if (!host.CanEdit()) return;
-        string removed = Paths.Under(host.Folder.Cache, "removed");
+        string removed = Paths.Under(host.Folder.LocalCache, "removed");
         var entries = Directory.Exists(removed) ? Directory.GetDirectories(removed)
             .OrderDescending().SelectMany(f => Directory.GetDirectories(f))
             .Select(f => new { Location = f, Label = Path.GetFileName(f) + "   ·   " + Path.GetFileName(Path.GetDirectoryName(f)) }).ToList() : [];

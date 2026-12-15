@@ -79,7 +79,7 @@ public static partial class LocalContent
                 string.Equals(data.Str("jar"), id, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"{other} 依赖此版本，请先移走子版本。");
         }
-        string backup = Paths.Under(folder.Cache, "removed/" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+        string backup = Paths.Under(folder.LocalCache, "removed/" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
         Directory.CreateDirectory(backup);
         var destination = Paths.Under(backup, Paths.Name(id));
         Directory.Move(folder.Version(id), destination);
@@ -89,7 +89,7 @@ public static partial class LocalContent
     public static void RestoreVersion(GameFolder folder, string backup)
     {
         var dir = new DirectoryInfo(backup);
-        string source = Paths.Under(folder.Cache, $"removed/{Paths.Name(dir.Parent!.Name)}/{Paths.Name(dir.Name)}");
+        string source = Paths.Under(folder.LocalCache, $"removed/{Paths.Name(dir.Parent!.Name)}/{Paths.Name(dir.Name)}");
         if (!string.Equals(source, dir.FullName, StringComparison.OrdinalIgnoreCase) ||
             !File.Exists(Paths.Under(source, dir.Name + ".json"))) throw new InvalidDataException("无效的版本备份。");
         Directory.CreateDirectory(folder.Versions);

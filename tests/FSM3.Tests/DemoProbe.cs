@@ -7,9 +7,9 @@ internal static class DemoProbe
     private static extern bool PostMessage(IntPtr window, uint message, IntPtr command, IntPtr data);
 
     // Explicit opt-in graphical integration test. Never use real credentials or existing user saves.
-    internal static async Task RunAsync(string directory, string[] ids)
+    internal static async Task RunAsync(string directory, string[] ids, LauncherStorage? storage = null)
     {
-        var folder = new GameFolder(Path.GetFullPath(directory));
+        var folder = new GameFolder(Path.GetFullPath(directory), storage);
         var guard = Path.GetFullPath(".check") + Path.DirectorySeparatorChar;
         if (!folder.Root.StartsWith(guard, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Demo smoke tests require a disposable folder under .check.");

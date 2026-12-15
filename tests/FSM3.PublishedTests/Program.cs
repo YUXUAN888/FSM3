@@ -18,6 +18,28 @@ if (args.Contains("--warning"))
     File.WriteAllText(Path.Combine(version.FullName, "CheckOnly.json"), """{"id":"CheckOnly"}""");
 }
 var config = Path.Combine(sandbox, "FSM", "settings.json");
+bool imported = args.Contains("--import-java");
+string gameRoot = Path.Combine(sandbox, ".minecraft");
+if (imported)
+{
+    const string id = "1.20.1-Fabric 0.14.21";
+    string version = Directory.CreateDirectory(Path.Combine(gameRoot, "versions", id)).FullName;
+    Directory.CreateDirectory(Path.Combine(version, "mods"));
+    File.WriteAllText(Path.Combine(gameRoot, ".fsm3"), "blocked");
+    File.WriteAllText(Path.Combine(version, id + ".json"), System.Text.Json.JsonSerializer.Serialize(new
+    {
+        id, clientVersion = "1.20.1", jar = "1.20.1", mainClass = "net.fabricmc.loader.impl.launch.knot.KnotClient",
+        arguments = new { jvm = new[] { "-version" }, game = new[] { "--demo" } }
+    }));
+    // This smoke test exits at java -version. The independent --import-demo probe exercises the game itself.
+    File.WriteAllText(Path.Combine(version, id + ".jar"), "fixture");
+    Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+    File.WriteAllText(config, System.Text.Json.JsonSerializer.Serialize(new
+    {
+        currentFolder = gameRoot, folders = new[] { gameRoot }, minimizeOnLaunch = false, ram = 1024,
+        selections = new Dictionary<string, string> { [gameRoot] = id }
+    }));
+}
 if (args.Contains("--block-runtime-cache"))
 {
     Directory.CreateDirectory(Path.GetDirectoryName(config)!);
@@ -104,6 +126,66 @@ try
             {
                 ((SelectionItemPattern)tabs[tab].GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
                 Thread.Sleep(60);
+            }
+            if (imported)
+            {
+                var data = Path.Combine(sandbox, "FSM", "LauncherData");
+                void AwaitFixture(Func<bool> ready, string stage, int seconds)
+                {
+                    var limit = Stopwatch.StartNew();
+                    while (limit.Elapsed < TimeSpan.FromSeconds(seconds))
+                    {
+                        if (ready()) return;
+                        var warning = root.FindFirst(TreeScope.Descendants,
+                            new PropertyCondition(AutomationElement.AutomationIdProperty, "Warning"));
+                        if (warning != null && !warning.Current.IsOffscreen)
+                            throw new Exception(stage + ": " + warning.Current.Name);
+                        Thread.Sleep(220);
+                    }
+                    throw new TimeoutException(stage);
+                }
+                if (i == 0)
+                {
+                    Click("NavSettings");
+                    AutomationElement Named(AutomationElement parent, ControlType type, string label) =>
+                        parent.FindFirst(TreeScope.Descendants, new AndCondition(
+                            new PropertyCondition(AutomationElement.NameProperty, label),
+                            new PropertyCondition(AutomationElement.ControlTypeProperty, type)))
+                            ?? throw new Exception("Missing control " + label);
+                    var open = (InvokePattern)Named(root, ControlType.Button, "下载 Java").GetCurrentPattern(InvokePattern.Pattern);
+                    var invoke = Task.Run(open.Invoke);
+                    var query = new AndCondition(new PropertyCondition(AutomationElement.ProcessIdProperty, app.Id),
+                        new PropertyCondition(AutomationElement.NameProperty, "下载 Java"),
+                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window));
+                    AutomationElement? dialog = null;
+                    AwaitFixture(() => (dialog = root.FindFirst(TreeScope.Children, query) ??
+                        AutomationElement.RootElement.FindFirst(TreeScope.Children, query)) != null, "Java selection", 8);
+                    ((SelectionItemPattern)Named(dialog!, ControlType.ListItem, "Java 17").GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+                    ((InvokePattern)Named(dialog!, ControlType.Button, "下载").GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+                    invoke.GetAwaiter().GetResult();
+                    var java = Path.Combine(data, "Java");
+                    AwaitFixture(() => Directory.Exists(java) && Directory.EnumerateDirectories(java, "java-runtime-gamma-*")
+                        .Any(p => File.Exists(Path.Combine(p, ".complete")) && File.Exists(Path.Combine(p, "bin", "java.exe"))),
+                        "Java 17 download", 420);
+                    Console.WriteLine("PASS downloaded Java 17 from Settings with an unwritable game cache");
+                    Click("NavGame");
+                }
+                var games = Path.Combine(data, "Games");
+                Click("StartGame");
+                AwaitFixture(() =>
+                {
+                    if (!Directory.Exists(games)) return false;
+                    var logs = Directory.GetFiles(games, "*.log", SearchOption.AllDirectories);
+                    if (logs.Length <= i) return false;
+                    try { return logs.All(p => File.ReadAllText(p).Contains("version \"17.")); }
+                    catch (IOException) { return false; }
+                }, "imported Java launch", 25);
+                Element("StartGame");
+                if (File.ReadAllText(Path.Combine(gameRoot, ".fsm3")) != "blocked" ||
+                    Directory.EnumerateFiles(gameRoot, "*", SearchOption.AllDirectories).Count() != 3 ||
+                    !Directory.EnumerateFiles(games, "*.json", SearchOption.AllDirectories).Any(p => Path.GetFileName(Path.GetDirectoryName(p)) == "profiles"))
+                    throw new Exception("Unexpected import location");
+                Console.WriteLine("PASS imported version through Start Game, Java 17 output and external profile");
             }
             if (args.Contains("--catalog") && i == 0)
             {

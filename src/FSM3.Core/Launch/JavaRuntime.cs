@@ -41,7 +41,7 @@ public sealed class JavaRuntime(GameFolder folder, Network network)
             var release = Path.Combine(home, "release");
             if (!File.Exists(release) && Path.GetFileName(home).Equals("jre", StringComparison.OrdinalIgnoreCase))
                 release = Path.Combine(Path.GetDirectoryName(home)!, "release");
-            var text = File.Exists(release) ? File.ReadAllText(release) : "";
+            var text = File.Exists(release) ? Data.ReadText(release) : "";
             string Field(string name) => Regex.Match(text, "(?m)^" + name + "=\"([^\"]+)\"").Groups[1].Value;
             var version = Field("JAVA_VERSION");
             if (version.Length == 0) version = FileVersionInfo.GetVersionInfo(path).ProductVersion ?? "";
@@ -54,13 +54,13 @@ public sealed class JavaRuntime(GameFolder folder, Network network)
             };
             return ParseMajor(version) > 0 ? new(path, ParseMajor(version), version, arch) : null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or BadImageFormatException) { return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or BadImageFormatException or System.ComponentModel.Win32Exception) { return null; }
     }
 
     // Mojang's jlink images can omit OS_ARCH, unlike a full JDK release file.
     private static string BinaryArchitecture(string path)
     {
-        using var stream = File.OpenRead(path);
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var pe = new PEReader(stream);
         return pe.PEHeaders.CoffHeader.Machine switch
         {
@@ -71,13 +71,15 @@ public sealed class JavaRuntime(GameFolder folder, Network network)
     private static IEnumerable<string> Children(string dir)
     {
         try { return Directory.Exists(dir) ? Directory.GetDirectories(dir) : []; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return []; }
     }
 
     private IEnumerable<string> Candidates()
     {
-        foreach (var directory in Children(Path.Combine(folder.Cache, "runtime")))
-            if (File.Exists(Path.Combine(directory, ".complete"))) yield return directory;
+        foreach (var root in folder.JavaLocations())
+            foreach (var directory in Children(root).Where(d => !Path.GetFileName(d).StartsWith(".install-", StringComparison.Ordinal))
+                .OrderByDescending(d => Path.GetFileName(d), StringComparer.OrdinalIgnoreCase))
+                if (File.Exists(Path.Combine(directory, ".complete"))) yield return directory;
         if (Environment.GetEnvironmentVariable("JAVA_HOME") is { } home) yield return home;
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
             if (!string.IsNullOrWhiteSpace(dir)) yield return Path.Combine(dir.Trim('"'), "java.exe");
@@ -97,8 +99,11 @@ public sealed class JavaRuntime(GameFolder folder, Network network)
             foreach (var dir in Children(baseDir).Where(d => Regex.IsMatch(Path.GetFileName(d), "(jdk|jre|temurin|liberica)", RegexOptions.IgnoreCase)))
                 yield return dir;
         }
-        foreach (var root in new[] { folder.Root, Path.GetDirectoryName(folder.Root) ?? folder.Root,
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft") })
+        var gameRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { folder.Root, Path.GetDirectoryName(folder.Root) ?? folder.Root };
+        if (folder.Storage?.SearchDefaultRuntime == true)
+            gameRoots.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft"));
+        foreach (var root in gameRoots)
         {
             foreach (var dir in Children(Path.Combine(root, "runtime")))
             {
@@ -142,23 +147,67 @@ public sealed class JavaRuntime(GameFolder folder, Network network)
         var selected = catalog[platform]?[component].Items().FirstOrDefault()
             ?? throw new InvalidOperationException($"Mojang 未提供 {platform} 的 Java {major}，请在设置中手动选择。");
         var manifest = selected["manifest"] ?? throw new InvalidDataException("Java 下载清单不完整。");
-        string runtime = Paths.Under(folder.Cache, "runtime/" + Paths.Name(component) + "-" + platform);
-        string file = Paths.Under(folder.Cache, "manifests/" + Paths.Name(manifest.Need("sha1")) + ".json");
-        await network.FetchAsync(Transfer.From(manifest, file), ct);
-        var entries = Data.ReadObject(file)["files"]?.AsObject() ?? throw new InvalidDataException("Java 文件列表为空。");
-        var files = new List<Transfer>();
-        foreach (var (relative, node) in entries)
+        string hash = manifest.Need("sha1");
+        if (hash.Length != 40 || !hash.All(Uri.IsHexDigit)) throw new InvalidDataException("Java 清单校验值无效。");
+        string key = Paths.Name(component) + "-" + platform + "-" + hash.ToLowerInvariant();
+        string root = folder.JavaDirectory;
+        string runtime = Paths.Under(root, key);
+        string staging = Paths.Under(root, ".install-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(staging);
+        try
         {
-            var dest = Paths.Under(runtime, relative);
-            if (node.Str("type") == "directory") Directory.CreateDirectory(dest);
-            else if (node?["downloads"]?["raw"] is { } download) files.Add(Transfer.From(download, dest));
-            else throw new InvalidDataException($"无法处理 Java 运行时文件 {relative}。");
+            string file = Paths.Under(staging, "runtime-manifest.json");
+            await network.FetchAsync(Transfer.From(manifest, file), ct);
+            var entries = Data.ReadObject(file)["files"]?.AsObject() ?? throw new InvalidDataException("Java 文件列表为空。");
+            var files = new List<Transfer>();
+            foreach (var (relative, node) in entries)
+            {
+                ct.ThrowIfCancellationRequested();
+                var dest = Paths.Under(staging, relative);
+                if (node.Str("type") == "directory") Directory.CreateDirectory(dest);
+                else if (node?["downloads"]?["raw"] is { } download) files.Add(Transfer.From(download, dest));
+                else throw new InvalidDataException($"无法处理 Java 运行时文件 {relative}。");
+            }
+            if (files.Count == 0) throw new InvalidDataException("Java 清单中没有可安装的文件。");
+
+            // Running JVMs lock DLLs. A complete matching runtime is reusable, never patched in place.
+            foreach (var path in Children(root).Where(path => Path.GetFileName(path).StartsWith(key, StringComparison.OrdinalIgnoreCase)))
+            {
+                try
+                {
+                    if (!File.Exists(Paths.Under(path, ".complete")) || Inspect(path) is not { } known ||
+                        known.Major != major || known.Architecture != VersionRules.ArchitectureName) continue;
+                    bool valid = true;
+                    foreach (var item in files)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var copy = item with { FileName = Paths.Under(path, Path.GetRelativePath(staging, item.FileName)) };
+                        if (!await copy.ValidAsync(true, ct)) { valid = false; break; }
+                    }
+                    if (valid) return known;
+                }
+                catch (Exception e) when (UserFile.StorageError(e)) { /* retain the unavailable installation */ }
+            }
+
+            await network.BatchAsync(files, $"安装 Java {major}", progress, ct, replace: false);
+            var result = Inspect(staging);
+            if (result?.Major != major || result.Architecture != VersionRules.ArchitectureName)
+                throw new InvalidDataException("Java 运行时安装不完整。请重新下载或手动指定 Java。");
+            Data.Save(Paths.Under(staging, ".complete"), selected["version"]);
+            ct.ThrowIfCancellationRequested();
+            try { Directory.Move(staging, runtime); }
+            catch (IOException) when (Path.Exists(runtime))
+            {
+                // A different instance finished first or an older copy needs repair.
+                runtime = Paths.Under(root, key + "-" + Guid.NewGuid().ToString("N"));
+                Directory.Move(staging, runtime);
+            }
+            return result with { Executable = Paths.Under(runtime, "bin/java.exe") };
         }
-        await network.BatchAsync(files, $"安装 Java {major}", progress, ct);
-        var result = Inspect(runtime);
-        if (result?.Major != major || result.Architecture != VersionRules.ArchitectureName)
-            throw new InvalidDataException("Java 运行时安装不完整。请重新下载或手动指定 Java。");
-        Data.Save(Paths.Under(runtime, ".complete"), selected["version"]);
-        return result;
+        finally
+        {
+            try { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+            catch (Exception e) when (UserFile.StorageError(e)) { /* an incomplete stage remains undiscoverable */ }
+        }
     }
 }

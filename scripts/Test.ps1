@@ -5,6 +5,7 @@ param(
     [switch]$LiveIcons,
     [switch]$Published,
     [switch]$Catalog,
+    [switch]$ImportedJava,
     [switch]$NoRestore,
     [string]$Executable = 'artifacts/FSM3.10.exe'
 )
@@ -28,7 +29,7 @@ try {
         if ($LiveIcons) { Invoke-DotNetCheck $ui --live-icons }
         else { Invoke-DotNetCheck $ui }
     }
-    if ($Published -or $Catalog) {
+    if ($Published -or $Catalog -or $ImportedJava) {
         $exe = [IO.Path]::GetFullPath($Executable, $root)
         if (-not [IO.File]::Exists($exe)) { throw "No published EXE at $exe. Run scripts/Publish.ps1 first." }
         $test = 'tests/FSM3.PublishedTests/bin/Release/net10.0-windows/FSM3.PublishedTests.dll'
@@ -36,6 +37,7 @@ try {
         Invoke-DotNetCheck $test $exe --read-only --block-runtime-cache
         Invoke-DotNetCheck $test $exe --session-only --warning
         if ($Catalog) { Invoke-DotNetCheck $test $exe --read-only --catalog }
+        if ($ImportedJava) { Invoke-DotNetCheck $test $exe --import-java }
     }
 } finally {
     Pop-Location

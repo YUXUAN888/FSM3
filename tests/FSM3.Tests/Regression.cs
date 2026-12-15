@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using FSM3.Core;
 
-internal static class Regression
+internal static partial class Regression
 {
     private static int passed;
     private static void Check(bool condition, string name)
@@ -237,6 +237,7 @@ internal static class Regression
             Check(!Directory.EnumerateFiles(folder.Root, "*.partial-*", SearchOption.AllDirectories).Any(), "no orphan partial files");
             Check(!PlayerSession.Offline("Alex").Redact("Bearer private-value").Contains("private-value"), "log token redaction");
             await Reject<InvalidOperationException>(() => transport.JsonAsync("https://example.invalid", ct, "dummy"), "API key host restriction");
+            await CheckImportedAsync(folder.Root, ct);
             await CheckLoginAsync(ct);
             Console.WriteLine($"{passed} regression checks passed.");
         }

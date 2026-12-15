@@ -222,11 +222,15 @@ public sealed record VersionInfo(string Id, string BaseId, string JarId, ModLoad
         foreach (var item in stack.SelectMany(s => s["libraries"].Items()))
             foreach (var lib in Library.Resolve(item, folder)) libraries[lib.Key] = lib;
         var loader = DetectLoader(stack);
-        if (loader != ModLoader.Vanilla && stack.Count == 1)
+        if (stack.Count == 1)
         {
             string? mc = stack[0]["libraries"].Items().Select(n => n.Str("name"))
                 .FirstOrDefault(n => n.StartsWith("net.fabricmc:intermediary:", StringComparison.Ordinal))?.Split(':')[2];
-            baseId = mc ?? stack[0].Str("clientVersion", baseId);
+            if (!string.IsNullOrWhiteSpace(mc)) baseId = mc;
+            else if (stack[0].Str("clientVersion") is { Length: > 0 } clientVersion) baseId = clientVersion;
+            // Some merged manifests retain the original jar name after a version was renamed.
+            if (!jarId.Equals(id, StringComparison.OrdinalIgnoreCase) && !File.Exists(folder.Jar(Paths.Name(jarId))) &&
+                File.Exists(folder.Jar(id))) jarId = id;
         }
         var java = Last("javaVersion");
         int major = java.Num("majorVersion", InferJava(baseId));

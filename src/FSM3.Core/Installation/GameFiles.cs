@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace FSM3.Core;
 
-public sealed class GameFiles(GameFolder folder, Network network)
+public sealed partial class GameFiles(GameFolder folder, Network network)
 {
     public static string LogConfig(GameFolder folder, JsonNode logging) =>
         Paths.Under(folder.Assets, "log_configs/" + Paths.Name(logging["file"].Need("id")));
@@ -22,6 +22,11 @@ public sealed class GameFiles(GameFolder folder, Network network)
     {
         var info = VersionInfo.Resolve(folder, id);
         var profile = InstanceSettings.Read(folder, id);
+        if (folder.IsImported(id))
+        {
+            await PrepareImportedAsync(LaunchFiles.Original(folder, info), profile.Isolated, true, true, progress, ct);
+            return;
+        }
         var child = info.Layers[^1];
         if (child.Str("fsm3InstallerUrl").Length > 0 && info.Loader is ModLoader.Forge or ModLoader.NeoForge)
         {
@@ -58,7 +63,14 @@ public sealed class GameFiles(GameFolder folder, Network network)
     {
         await network.BatchAsync(Required(version), "游戏本体与依赖库", progress, ct, verify);
         if (version.AssetIndex == null && !File.Exists(AssetIndexPath(version))) return;
-        var index = Data.ReadObject(AssetIndexPath(version));
+        var assets = ReadAssets(Data.ReadObject(AssetIndexPath(version)), version, isolated, ct);
+        await network.BatchAsync(assets.Jobs, "声音、语言与游戏资源", progress, ct, verify);
+        await CopyAssetsAsync(assets.Copies, progress, ct, verify);
+    }
+
+    private (List<Transfer> Jobs, List<(Transfer source, string destination)> Copies) ReadAssets(
+        JsonObject index, VersionInfo version, bool isolated, CancellationToken ct)
+    {
         var objects = index["objects"]?.AsObject() ?? throw new InvalidDataException("资源索引缺少 objects。");
         bool virtualAssets = index["virtual"]?.GetValue<bool>() == true;
         bool map = index["map_to_resources"]?.GetValue<bool>() == true;
@@ -77,7 +89,12 @@ public sealed class GameFiles(GameFolder folder, Network network)
             if (virtualAssets) copies.Add((item, Paths.Under(folder.Assets, $"virtual/{Paths.Name(version.AssetsId)}/{relative}")));
             if (map) copies.Add((item, Paths.Under(game, "resources/" + relative)));
         }
-        await network.BatchAsync(jobs, "声音、语言与游戏资源", progress, ct, verify);
+        return (jobs, copies);
+    }
+
+    private static async Task CopyAssetsAsync(List<(Transfer source, string destination)> copies,
+        IProgress<WorkStatus>? progress, CancellationToken ct, bool verify)
+    {
         if (copies.Count == 0) return;
         int completed = 0;
         progress?.Report(new("整理旧版资源", "", 0, copies.Count));

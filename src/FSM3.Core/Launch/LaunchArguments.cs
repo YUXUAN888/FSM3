@@ -93,13 +93,14 @@ public static class LaunchArguments
 
     public static ProcessStartInfo Build(GameFolder folder, VersionInfo info, JavaInstallation java,
         LauncherSettings settings, InstanceSettings profile, PlayerSession session, string natives,
-        string? server = null, bool demo = false)
+        string? server = null, bool demo = false, LaunchFiles? files = null)
     {
+        files ??= LaunchFiles.Original(folder, info);
         int ram = profile.Ram ?? settings.Ram;
         if (ram is < 512 or > 131072) throw new InvalidDataException("内存须在 512 至 131072 MB 之间。");
         if (java.Architecture == "x86" && ram > 1408) throw new InvalidDataException("32 位 Java 无法使用这么多内存。");
         string game = folder.Game(info.Id, profile.Isolated);
-        Directory.CreateDirectory(game);
+        if (!Directory.Exists(game)) Directory.CreateDirectory(game);
         var features = new HashSet<string>();
         if (settings.Width > 0 && settings.Height > 0 && !settings.FullScreen) features.Add("has_custom_resolution");
         if (demo) features.Add("is_demo_user");
@@ -107,7 +108,7 @@ public static class LaunchArguments
         var address = string.IsNullOrWhiteSpace(server) ? null : ServerAddress.Parse(server);
         if (address != null) features.Add("is_quick_play_multiplayer");
         var jars = info.Libraries.Where(l => !l.Native).Select(l => l.File.FileName)
-            .Append(folder.Jar(info.JarId)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            .Append(files.Client).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         string classPath = string.Join(Path.PathSeparator, jars);
         if (classPath.Length > 24000) classPath = CreateClassPathJar(natives, jars);
         var variables = new Dictionary<string, string>
@@ -127,11 +128,11 @@ public static class LaunchArguments
             ["launcher_name"] = "FSM3",
             ["launcher_version"] = "3.10",
             ["game_directory"] = game,
-            ["assets_root"] = folder.Assets,
+            ["assets_root"] = files.Assets,
             ["assets_index_name"] = info.AssetsId,
-            ["game_assets"] = Paths.Under(folder.Assets, "virtual/" + Paths.Name(info.AssetsId)),
+            ["game_assets"] = Paths.Under(files.Assets, "virtual/" + Paths.Name(info.AssetsId)),
             ["natives_directory"] = natives,
-            ["library_directory"] = folder.Libraries,
+            ["library_directory"] = files.Libraries,
             ["classpath"] = classPath,
             ["classpath_separator"] = Path.PathSeparator.ToString(),
             ["resolution_width"] = settings.Width.ToString(),
@@ -154,7 +155,7 @@ public static class LaunchArguments
         if (!jvm.Any(a => a.StartsWith("-Djava.library.path="))) jvm.Add("-Djava.library.path=${natives_directory}");
         if (!jvm.Any(a => a is "-cp" or "-classpath" or "--class-path")) jvm.AddRange(["-cp", "${classpath}"]);
         if (info.Logging is { } logging)
-            jvm.Add(logging.Need("argument").Replace("${path}", GameFiles.LogConfig(folder, logging)));
+            jvm.Add(logging.Need("argument").Replace("${path}", files.LogConfig ?? GameFiles.LogConfig(folder, logging)));
         jvm.Add("-Dlog4j2.formatMsgNoLookups=true");
         jvm.Add("-Xmx" + ram + "M");
         jvm.AddRange(Split(settings.JvmArguments));

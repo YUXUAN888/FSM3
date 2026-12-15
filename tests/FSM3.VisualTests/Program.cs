@@ -307,6 +307,11 @@ internal static partial class Program
         if (!window.Warning.IsVisible || !window.IsEnabled || !window.CloseButton.IsEnabled ||
             window.OwnedWindows.Count != 0 || !window.Logs[^1].Contains("denied in isolated UI test"))
             throw new Exception("Access failure opened a dialog or lost detail");
+        if (!window.WarningText.Text.Contains("权限") || window.WarningText.Text.Contains("占用") ||
+            !window.Logs[^1].Contains("Windows 5")) throw new Exception("Permission warning mislabeled as a lock");
+        window.Error(new IOException("locked fixture.jar", unchecked((int)0x80070020)));
+        if (!window.WarningText.Text.Contains("占用") || !window.Logs[^1].Contains("Windows 32") ||
+            !window.Logs[^1].Contains("fixture.jar")) throw new Exception("Missing file sharing detail");
         window.Width = window.MinWidth;
         window.Height = window.MinHeight;
         window.Error(new InvalidOperationException("文件目录不可写，请检查设置并选择另一个游戏目录。" + new string('长', 250) + "\n详细信息"));

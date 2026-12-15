@@ -66,10 +66,10 @@ public sealed partial class Network
                     }
                     finally { ArrayPool<byte>.Shared.Return(buffer); }
                 }
-                File.Move(scratch, dest, true);
+                await StorageFailure.PublishAsync(scratch, dest, true, token);
                 return true;
             }
-            finally { slots.Release(); File.Delete(scratch); }
+            finally { slots.Release(); StorageFailure.DeleteTemporary(scratch); }
         }
         try
         {

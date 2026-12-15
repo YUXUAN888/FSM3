@@ -24,7 +24,7 @@ public partial class App : Application
                 System.Text.Encoding.UTF8.GetBytes(location.ToUpperInvariant())))[..16] : "Settings");
         using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
         var local = Path.Combine(location, "FSM", "Users", identity.User?.Value ?? Environment.UserName);
-        var store = new SettingsStore(dir, location, fallback, local);
+        var store = new SettingsStore(dir, location, fallback, local, detectSystemGame: !portable);
         var options = store.Load();
         ApplyTheme(options);
         shell = new MainWindow(store, options);

@@ -1,6 +1,16 @@
 using FSM3.Core;
 using System.Diagnostics;
 
+if (args.Length == 1 && args[0] == "--import-demo")
+{
+    await ImportProbe.DemoAsync();
+    return;
+}
+if (args.Length == 2 && args[0] == "--import-java")
+{
+    await ImportProbe.JavaAsync(int.Parse(args[1]));
+    return;
+}
 if (args.Length >= 3 && args[0] == "--demo-check")
 {
     await DemoProbe.RunAsync(args[1], args[2..]);

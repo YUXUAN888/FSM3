@@ -6,7 +6,7 @@
     <Deterministic>true</Deterministic>
     <Authors>Yu_Xuan</Authors>
     <Copyright>Copyright © Yu_Xuan. 2022</Copyright>
-    <Version>3.10.5</Version>
+    <Version>3.10.6</Version>
     <RepositoryUrl>https://github.com/YUXUAN888/FSM3</RepositoryUrl>
     <Product>FSM3.10</Product>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>

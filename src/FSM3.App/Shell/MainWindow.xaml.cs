@@ -24,7 +24,7 @@ public partial class MainWindow : Window
 {
     internal LauncherSettings Settings { get; }
     internal SettingsStore Store { get; }
-    internal GameFolder Folder => new(Settings.CurrentFolder);
+    internal GameFolder Folder => Store.GameFolder(Settings.CurrentFolder);
     internal string Selected => Settings.Selection;
     internal Vault Vault { get; }
     internal bool PreviewMode { get; }
@@ -222,10 +222,10 @@ public partial class MainWindow : Window
 
     internal void Error(Exception ex)
     {
-        if (ex is UnauthorizedAccessException or System.Security.SecurityException ||
-            ex is IOException io && (io.HResult & 0xffff) is 5 or 19 or 32 or 33)
+        if (StorageFailure.Summary(ex) is { } summary)
         {
-            Warn("文件只读或被占用，请检查所在目录。", "文件访问受限 · " + ex.Message);
+            var stage = Status?.Stage ?? "文件操作";
+            Warn(summary, $"{stage} · {summary} · Windows {StorageFailure.Code(ex)} · {ex.Message}");
             return;
         }
         string message = ex switch
@@ -311,7 +311,7 @@ public partial class MainWindow : Window
         {
             Report(new(title));
             var copy = JsonSerializer.Deserialize<LauncherSettings>(JsonSerializer.Serialize(Settings))!;
-            var context = new Job(new(copy.CurrentFolder), copy, network, new Progress<WorkStatus>(Report),
+            var context = new Job(Store.GameFolder(copy.CurrentFolder), copy, network, new Progress<WorkStatus>(Report),
                 cancel.Token, Vault.CurseKey);
             await Task.Run(() => work(context), cancel.Token);
             if (success != null) { Notify(success); Log(success); }

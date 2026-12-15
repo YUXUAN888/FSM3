@@ -94,7 +94,7 @@ public sealed partial class Network : IDisposable
     }
 
     private static bool Recoverable(Exception ex, CancellationToken ct) =>
-        !ct.IsCancellationRequested && ex is HttpRequestException or IOException or InvalidDataException
+        !ct.IsCancellationRequested && StorageFailure.Code(ex) == 0 && ex is HttpRequestException or IOException or InvalidDataException
             or OperationCanceledException or JsonException;
 
     public async Task<T> ReadAsync<T>(string url, Func<string, T> parse, CancellationToken ct,
@@ -183,7 +183,7 @@ public sealed partial class Network : IDisposable
                         finally { slots.Release(); }
                     }
                     ct.ThrowIfCancellationRequested();
-                    File.Move(temp, item.FileName, replace);
+                    await StorageFailure.PublishAsync(temp, item.FileName, replace, ct);
                     if (Segmentable(item)) DiscardParts(item);
                     return true;
                 }
@@ -197,7 +197,7 @@ public sealed partial class Network : IDisposable
             }
             throw Error($"{Path.GetFileName(item.FileName)} ({candidates[0].Host})", last!);
         }
-        finally { File.Delete(temp); }
+        finally { StorageFailure.DeleteTemporary(temp); }
     }
 
     private async Task DownloadAsync(Transfer item, Uri uri, string temp, Action<int>? received, CancellationToken ct)

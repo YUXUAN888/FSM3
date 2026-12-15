@@ -112,7 +112,7 @@ public sealed class InstanceSettings
     {
         var path = folder.Profile(id);
         if (File.Exists(path))
-            return JsonSerializer.Deserialize<InstanceSettings>(File.ReadAllText(path), Data.Options)
+            return JsonSerializer.Deserialize<InstanceSettings>(Data.ReadText(path), Data.Options)
                 ?? throw new InvalidDataException("版本设置为空。");
         var old = LegacyIni.Load(Paths.Under(folder.Version(id), "FSM/Banner.inif"));
         return new()
@@ -130,7 +130,7 @@ public sealed class InstanceSettings
         lock (WriteLock)
         {
             if (File.Exists(folder.Profile(id))) LastPlayed = Read(folder, id).LastPlayed;
-            Data.Save(folder.Profile(id), this);
+            Data.Save(folder.ProfileForWrite(id), this);
         }
     }
 
@@ -141,7 +141,7 @@ public sealed class InstanceSettings
         {
             var latest = Read(folder, id);
             latest.LastPlayed = started;
-            Data.Save(folder.Profile(id), latest);
+            Data.Save(folder.ProfileForWrite(id), latest);
         }
     }
 }
@@ -152,6 +152,8 @@ public sealed class SettingsStore
     private readonly UserFile file;
     private byte[]? saved;
     public IReadOnlyList<string> Directories { get; }
+    private readonly LauncherStorage launcherStorage;
+    public GameFolder GameFolder(string path) => new(path, launcherStorage);
     public string DirectoryPath => Path.GetDirectoryName(FilePath)!;
     public string FilePath => file.Location;
     public string? Notice { get; private set; }
@@ -162,17 +164,21 @@ public sealed class SettingsStore
             var preferred = Path.Combine(baseDirectory, ".minecraft");
             if (!preferred.Contains(';') && !File.Exists(preferred)) return preferred;
             var global = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft");
-            if (Path.IsPathFullyQualified(global) && !global.Contains(';') && !File.Exists(global)) return global;
+            if (launcherStorage.SearchDefaultRuntime && Path.IsPathFullyQualified(global) && !global.Contains(';') && !File.Exists(global)) return global;
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FSM3", "Minecraft");
         }
     }
 
-    public SettingsStore(string directory, string baseDirectory, string? fallbackDirectory = null, string? localDirectory = null)
+    public SettingsStore(string directory, string baseDirectory, string? fallbackDirectory = null, string? localDirectory = null,
+        bool detectSystemGame = false)
     {
         this.baseDirectory = Path.GetFullPath(baseDirectory);
         Directories = new[] { directory, fallbackDirectory, localDirectory }.OfType<string>()
             .Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         file = new(Directories, "settings.json");
+        // Keep large downloads out of roaming profiles. Portable mode prefers the directory beside the EXE.
+        launcherStorage = new LauncherStorage(detectSystemGame && Directories.Count > 1
+            ? Directories.Skip(1).Append(Directories[0]) : Directories, detectSystemGame);
     }
 
     public LauncherSettings Load()
@@ -215,11 +221,13 @@ public sealed class SettingsStore
         cfg = new();
         cfg.SwitchTo(DefaultFolder);
         var global = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft");
-        if (Directory.Exists(Path.Combine(global, "versions")) && !Directory.Exists(Path.Combine(DefaultFolder, "versions")))
+        if (launcherStorage.SearchDefaultRuntime && !Directory.Exists(Path.Combine(DefaultFolder, "versions")) &&
+            Directory.Exists(Path.Combine(global, "versions")))
             cfg.SwitchTo(global);
         else if (!Directory.Exists(Path.Combine(DefaultFolder, "versions")) && !CanCreateGameFolder())
         {
-            if (Path.IsPathFullyQualified(global) && !File.Exists(global) && !global.Contains(';')) cfg.SwitchTo(global);
+            if (launcherStorage.SearchDefaultRuntime && Path.IsPathFullyQualified(global) && !File.Exists(global) && !global.Contains(';'))
+                cfg.SwitchTo(global);
         }
         var old = LegacyIni.Load(Path.Combine(baseDirectory, "FSM", "FSM.slx"));
         if (old.Count > 0)
@@ -245,11 +253,10 @@ public sealed class SettingsStore
     private bool CanCreateGameFolder()
     {
         // Never disturb existing installations. Probe only a fresh default location.
-        string parent = Directory.Exists(DefaultFolder) ? DefaultFolder : baseDirectory;
-        if (!Directory.Exists(parent)) return true;
+        if (Directory.Exists(DefaultFolder) || !Directory.Exists(baseDirectory)) return true;
         try
         {
-            using var probe = new FileStream(Path.Combine(parent, ".fsm-write-" + Guid.NewGuid().ToString("N")),
+            using var probe = new FileStream(Path.Combine(baseDirectory, ".fsm-write-" + Guid.NewGuid().ToString("N")),
                 FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
             return true;
         }
@@ -278,11 +285,11 @@ internal static class LegacyIni
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (!File.Exists(path) || new FileInfo(path).Length > 1024 * 1024) return values;
         string text;
-        try { text = File.ReadAllText(path, new UTF8Encoding(false, true)); }
+        try { text = Data.ReadText(path, new UTF8Encoding(false, true)); }
         catch (DecoderFallbackException)
         {
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-            text = File.ReadAllText(path, Encoding.GetEncoding(936));
+            text = Data.ReadText(path, Encoding.GetEncoding(936));
         }
         var section = "";
         foreach (var raw in text.Split('\n'))

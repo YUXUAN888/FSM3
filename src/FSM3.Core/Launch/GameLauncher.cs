@@ -111,16 +111,17 @@ public sealed class GameLauncher(GameFolder folder, Network network)
     {
         var info = VersionInfo.Resolve(folder, id);
         var java = await new JavaRuntime(folder, network).SelectAsync(info, settings, profile, progress, ct);
-        if (settings.RepairBeforeLaunch)
-            await new GameFiles(folder, network).PrepareAsync(info, profile.Isolated, progress, ct, verify: false);
-        if (!File.Exists(folder.Jar(info.JarId))) throw new FileNotFoundException("缺少游戏本体，请在版本设置中修复。");
+        var files = await new GameFiles(folder, network).PrepareLaunchAsync(info, profile.Isolated,
+            settings.RepairBeforeLaunch, progress, ct);
+        info = files.Version;
+        if (!File.Exists(files.Client)) throw new FileNotFoundException("缺少游戏本体，请在版本设置中修复。");
         string natives = Paths.Under(folder.Cache, "natives/" + Guid.NewGuid().ToString("N"));
         string log = Paths.Under(folder.Cache, $"logs/{DateTime.Now:yyyyMMdd-HHmmss-fff}.log");
         try
         {
             progress?.Report(new("准备启动", $"{info.Id} · Java {java.Version}"));
             GameFiles.ExtractNatives(info, natives, ct);
-            var start = LaunchArguments.Build(folder, info, java, settings, profile, session, natives, server, demo);
+            var start = LaunchArguments.Build(folder, info, java, settings, profile, session, natives, server, demo, files);
             ct.ThrowIfCancellationRequested();
             var process = Process.Start(start) ?? throw new InvalidOperationException("Java 进程未创建。");
             var run = new RunningGame(process, session, log, natives, output);

@@ -33,9 +33,16 @@ public static class Data
 
     public static JsonObject ReadObject(string path)
     {
-        if (!File.Exists(path)) throw new FileNotFoundException($"找不到 {Path.GetFileName(path)}。", path);
-        if (new FileInfo(path).Length > 32 * 1024 * 1024) throw new InvalidDataException("清单文件过大。");
-        return Parse(File.ReadAllText(path)).AsObject();
+        return Parse(ReadText(path)).AsObject();
+    }
+
+    // Other launchers may hold a shared write handle even while their metadata is idle.
+    public static string ReadText(string path, System.Text.Encoding? encoding = null)
+    {
+        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (input.Length > 32 * 1024 * 1024) throw new InvalidDataException("清单文件过大。");
+        using var reader = new StreamReader(input, encoding ?? System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
     }
 
     public static void Save<T>(string path, T value) => Write(path, JsonSerializer.SerializeToUtf8Bytes(value, Options));
@@ -52,8 +59,7 @@ public static class Data
         catch
         {
             // Best effort only. A second access error must not obscure the failed write.
-            try { File.Delete(temp); }
-            catch (Exception cleanup) when (UserFile.StorageError(cleanup)) { }
+            StorageFailure.DeleteTemporary(temp);
             throw;
         }
     }
@@ -114,18 +120,59 @@ public static class Paths
     }
 }
 
-public sealed class GameFolder(string root)
+public sealed class GameFolder
 {
-    public string Root { get; } = Paths.GameRoot(root);
+    private readonly Lazy<string> cache;
+    private readonly string cacheKey;
+    internal LauncherStorage? Storage { get; }
+    public string Root { get; }
+
+    public GameFolder(string root, LauncherStorage? storage = null)
+    {
+        Root = Paths.GameRoot(root);
+        Storage = storage;
+        cacheKey = "Games/" + LauncherStorage.Key(Root);
+        cache = new(() => Storage?.Writable(cacheKey) ?? LocalCache);
+    }
+
     public string Versions => Paths.Under(Root, "versions");
     public string Assets => Paths.Under(Root, "assets");
     public string Libraries => Paths.Under(Root, "libraries");
-    public string Cache => Paths.Under(Root, ".fsm3");
+    public string Cache => cache.Value;
+    public string LocalCache => Paths.Under(Root, ".fsm3");
+    public string JavaDirectory => Storage?.Writable("Java") ?? Paths.Under(LocalCache, "runtime");
+    internal IEnumerable<string> JavaLocations()
+    {
+        if (Storage != null)
+            foreach (var path in Storage.Candidates("Java")) yield return path;
+        string? legacy = null;
+        try { legacy = Paths.Under(LocalCache, "runtime"); }
+        catch (Exception ex) when (UserFile.StorageError(ex) || ex is InvalidDataException) { }
+        if (legacy != null) yield return legacy;
+    }
     public string Version(string id) => Paths.Under(Versions, Paths.Name(id));
     public string Json(string id) => Paths.Under(Version(id), id + ".json");
     public string Jar(string id) => Paths.Under(Version(id), id + ".jar");
     public string Game(string id, bool isolate) => isolate ? Version(id) : Root;
-    public string Profile(string id) => Paths.Under(Version(id), "FSM/profile.json");
+    internal bool IsImported(string id) =>
+        Storage != null && !File.Exists(Paths.Under(Version(id), "FSM/profile.json"));
+
+    private string PrivateProfile(string id) => "profiles/" + LauncherStorage.Key(Paths.Name(id)) + ".json";
+    public string Profile(string id)
+    {
+        string local = Paths.Under(Version(id), "FSM/profile.json");
+        if (Storage == null || File.Exists(local)) return local;
+        return Storage.Candidates(cacheKey + "/" + PrivateProfile(id)).Where(File.Exists)
+            .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault() ?? local;
+    }
+
+    internal string ProfileForWrite(string id)
+    {
+        string local = Paths.Under(Version(id), "FSM/profile.json");
+        // New FSM installations keep portable profiles. Imported versions get an external one.
+        return Storage == null || File.Exists(local) || !File.Exists(Json(id))
+            ? local : Paths.Under(Cache, PrivateProfile(id));
+    }
 
     public IEnumerable<string> Installed()
     {

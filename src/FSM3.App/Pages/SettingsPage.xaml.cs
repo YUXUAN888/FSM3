@@ -180,13 +180,14 @@ public partial class SettingsPage : UserControl
     private async void DownloadJava(object sender, RoutedEventArgs e)
     {
         if (!host.CanEdit()) return;
-        var selected = Dialogs.Select(host, "下载 Java", "从 Mojang 下载到当前游戏文件夹中的 .fsm3 目录，不修改系统环境变量。",
+        var selected = Dialogs.Select(host, "下载 Java", "从 Mojang 下载到 FSM 的本机目录。多个游戏目录可以共用，无需修改系统环境变量。",
             new[] { 25, 21, 17, 16, 8 }.Select(n => new RuntimeChoice(n)).ToArray(), "", "下载");
         if (selected == null) return;
-        await host.WorkAsync("下载 Java", async job =>
-        {
-            await new JavaRuntime(job.Folder, job.Network).InstallAsync(JavaRuntime.Component(selected.Value), selected.Value, job.Progress, job.Token);
-        }, $"{selected} 已准备好。");
+        JavaInstallation? installed = null;
+        if (await host.WorkAsync("下载 Java", async job =>
+            installed = await new JavaRuntime(job.Folder, job.Network).InstallAsync(JavaRuntime.Component(selected.Value),
+                selected.Value, job.Progress, job.Token), $"{selected} 已准备好。") && installed != null)
+            host.Log($"Java {installed.Version}  ·  {installed.Executable}");
     }
 
 
